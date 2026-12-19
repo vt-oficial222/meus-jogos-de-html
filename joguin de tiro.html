@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Arena Survivor JS - Mundo Aberto & Atiradores</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #090b10; font-family: sans-serif; color: white; user-select: none; }
+        canvas { display: block; }
+        #hud { position: absolute; top: 15px; left: 15px; right: 15px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; z-index: 5; }
+        .barra-box { width: 250px; height: 18px; background: #222; border: 2px solid #444; border-radius: 10px; overflow: hidden; position: relative; margin-bottom: 6px; }
+        .barra-fill { height: 100%; transition: width 0.1s; }
+        #barra-vida { background: #ff3b5c; width: 100%; }
+        #barra-xp { background: #00d4ff; width: 0%; }
+        #barra-fase { background: #ffab00; width: 0%; }
+        #barra-dash { background: #b388ff; width: 100%; }
+        .barra-txt { position: absolute; width: 100%; text-align: center; font-size: 11px; font-weight: bold; line-height: 18px; text-shadow: 1px 1px 2px #000; }
+        #placar { font-size: 0.95rem; font-weight: bold; background: rgba(0,0,0,0.65); padding: 10px 14px; border-radius: 8px; text-align: right; line-height: 1.5; }
+        #aviso-alerta { position: absolute; top: 20%; width: 100%; text-align: center; font-size: 2.4rem; font-weight: bold; pointer-events: none; opacity: 0; transition: opacity 0.3s; z-index: 6; }
+        .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.88); display: none; flex-direction: column; align-items: center; justify-content: center; z-index: 20; text-align: center; }
+        .cards { display: flex; gap: 15px; margin-top: 15px; flex-wrap: wrap; justify-content: center; }
+        .card { background: #1b1f2a; border: 2px solid #00d4ff; border-radius: 12px; padding: 18px; width: 165px; text-align: center; cursor: pointer; }
+        .card:hover { background: #262c3d; transform: translateY(-4px); }
+        .card h3 { color: #00d4ff; margin-top: 0; }
+        button { padding: 12px 26px; font-size: 1.05rem; font-weight: bold; background: #00e676; color: #000; border: none; border-radius: 8px; cursor: pointer; margin-top: 18px; }
+        button:hover { background: #00c853; }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <div>
+        <div class="barra-box"><div class="barra-txt" id="txt-vida">HP: 100 / 100</div><div class="barra-fill" id="barra-vida"></div></div>
+        <div class="barra-box"><div class="barra-txt" id="txt-xp">Nível 1 (0 / 50 XP)</div><div class="barra-fill" id="barra-xp"></div></div>
+        <div class="barra-box"><div class="barra-txt" id="txt-fase">Fase 1 - Restam: 10</div><div class="barra-fill" id="barra-fase"></div></div>
+        <div class="barra-box" style="height:14px;"><div class="barra-txt" style="line-height:14px; font-size:10px;" id="txt-dash">Dash [Espaço]: Pronto</div><div class="barra-fill" id="barra-dash"></div></div>
+    </div>
+    <div id="placar">Fase: 1 | Abates: 0<br><span style="color:#ffd740;" id="txt-recorde">Recorde: Fase 1 (0 abates)</span></div>
+</div>
+
+<div id="aviso-alerta">FASE 1</div>
+
+<div class="overlay" id="tela-fase">
+    <h1 style="color:#00e676; font-size:2.5rem; margin-bottom:5px;" id="titulo-fase">FASE 1 CONCLUÍDA!</h1>
+    <p id="desc-fase" style="font-size:1.1rem; color:#ddd;"></p>
+    <button onclick="irProximaFase()">Ir para a Próxima Fase (ou Enter)</button>
+</div>
+
+<div class="overlay" id="tela-levelup">
+    <h1>SUBIU DE NÍVEL!</h1>
+    <div class="cards" id="lista-cards"></div>
+</div>
+
+<div class="overlay" id="tela-gameover">
+    <h1 style="color:#ff3b5c; font-size:2.5rem; margin-bottom:5px;">FIM DE JOGO</h1>
+    <p id="resumo-final" style="font-size:1.1rem;"></p>
+    <button onclick="reiniciarJogo()">Jogar Novamente (ou Enter)</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+<script>
+const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+const MUNDO = { w: 2800, h: 2800 };
+let camera = { x: 0, y: 0 };
+let jogador, inimigos, projeteis, tirosInimigos, cristais, particulas;
+let abates, fase, totalNaFase, geradosNaFase, eliminadosNaFase, ultimoSpawn, estadoTela, ultimoFrame, loopId = null, alertaTimeoutId = null;
+
+function limitarJogador() {
+    if (!jogador) return;
+    jogador.x = Math.max(jogador.r, Math.min(MUNDO.w - jogador.r, jogador.x));
+    jogador.y = Math.max(jogador.r, Math.min(MUNDO.h - jogador.r, jogador.y));
+}
+function redimensionar() { canvas.width = window.innerWidth || 800; canvas.height = window.innerHeight || 600; limitarJogador(); }
+window.addEventListener('resize', redimensionar);
+redimensionar();
+
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+function som(tipo) {
+    try {
+        if (!audioCtx) audioCtx = new AudioCtx();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain(), agora = audioCtx.currentTime;
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        if (tipo === 'tiro') { osc.type = 'triangle'; osc.frequency.setValueAtTime(520, agora); osc.frequency.exponentialRampToValueAtTime(110, agora + 0.07); gain.gain.setValueAtTime(0.07, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.07); osc.start(agora); osc.stop(agora + 0.07); }
+        else if (tipo === 'tiroInimigo') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(280, agora); osc.frequency.exponentialRampToValueAtTime(90, agora + 0.09); gain.gain.setValueAtTime(0.05, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.09); osc.start(agora); osc.stop(agora + 0.09); }
+        else if (tipo === 'dash') { osc.type = 'sine'; osc.frequency.setValueAtTime(220, agora); osc.frequency.exponentialRampToValueAtTime(640, agora + 0.14); gain.gain.setValueAtTime(0.09, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.14); osc.start(agora); osc.stop(agora + 0.14); }
+        else if (tipo === 'boom') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(130, agora); osc.frequency.exponentialRampToValueAtTime(30, agora + 0.18); gain.gain.setValueAtTime(0.11, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.18); osc.start(agora); osc.stop(agora + 0.18); }
+        else if (tipo === 'xp') { osc.type = 'sine'; osc.frequency.setValueAtTime(700, agora); osc.frequency.exponentialRampToValueAtTime(1100, agora + 0.06); gain.gain.setValueAtTime(0.06, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.06); osc.start(agora); osc.stop(agora + 0.06); }
+        else if (tipo === 'vitoria') { [330, 440, 554, 659].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'square'; o.frequency.setValueAtTime(f, agora + i*0.09); g.gain.setValueAtTime(0.07, agora + i*0.09); g.gain.exponentialRampToValueAtTime(0.001, agora + i*0.09 + 0.25); o.connect(g); g.connect(audioCtx.destination); o.start(agora + i*0.09); o.stop(agora + i*0.09 + 0.25); }); }
+        else if (tipo === 'alerta') { [180, 140, 180].forEach((f, i) => { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f, agora + i*0.18); g.gain.setValueAtTime(0.13, agora + i*0.18); g.gain.exponentialRampToValueAtTime(0.001, agora + i*0.18 + 0.16); o.connect(g); g.connect(audioCtx.destination); o.start(agora + i*0.18); o.stop(agora + i*0.18 + 0.16); }); }
+        else if (tipo === 'gameover') { osc.type = 'sawtooth'; osc.frequency.setValueAtTime(220, agora); osc.frequency.linearRampToValueAtTime(55, agora + 0.6); gain.gain.setValueAtTime(0.15, agora); gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.6); osc.start(agora); osc.stop(agora + 0.6); }
+    } catch (e) {}
+}
+
+const teclas = {};
+window.addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    teclas[k] = true;
+    if ((e.code === 'Space' || k === 'shift') && estadoTela === 'jogando') ativarDash();
+    if (e.key === 'Enter' && estadoTela === 'fase') irProximaFase();
+    if (e.key === 'Enter' && estadoTela === 'gameover') reiniciarJogo();
+});
+window.addEventListener('keyup', e => teclas[e.key.toLowerCase()] = false);
+function carregarRecorde() { try { const s = JSON.parse(localStorage.getItem('arenaSurvivorRecorde')); if (s && typeof s.fase === 'number') return s; } catch (e) {} return { fase: 1, abates: 0 }; }
+let recorde = carregarRecorde();
+const temasFase = ['#161a23', '#1f1624', '#261418', '#14221d', '#241a14'];
+const upgrades = [
+    { nome: "Cadência Rápida", desc: "Atira 20% mais rápido", fn: () => jogador.cadencia *= 0.8 },
+    { nome: "Dano Pesado", desc: "+15 de dano por tiro", fn: () => jogador.dano += 15 },
+    { nome: "Botas Leves", desc: "+15% de velocidade", fn: () => jogador.vel *= 1.15 },
+    { nome: "Tiro Múltiplo", desc: "+1 projétil (máx. 7)", fn: () => { jogador.tiros = Math.min(7, jogador.tiros + 1); } },
+    { nome: "Escudo Orbital", desc: "+1 esfera protetora (máx. 4)", fn: () => { jogador.escudos = Math.min(4, jogador.escudos + 1); } },
+    { nome: "Ímã de XP", desc: "Aumenta alcance de coleta", fn: () => jogador.ima += 60 },
+    { nome: "Cura Vital", desc: "+40 HP e +20 HP Máx", fn: () => { jogador.hpMax += 20; jogador.hp = Math.min(jogador.hpMax, jogador.hp + 40); } }
+];
+
+function salvarRecorde() {
+    if (fase > recorde.fase || (fase === recorde.fase && abates > recorde.abates)) {
+        recorde = { fase, abates };
+        try { localStorage.setItem('arenaSurvivorRecorde', JSON.stringify(recorde)); } catch (e) {}
+    }
+}
+function mostrarAlerta(texto, cor = '#ffab00') {
+    const el = document.getElementById('aviso-alerta');
+    if (alertaTimeoutId) clearTimeout(alertaTimeoutId);
+    el.innerHTML = texto; el.style.color = cor; el.style.textShadow = `0 0 18px ${cor}`; el.style.opacity = 1;
+    alertaTimeoutId = setTimeout(() => { el.style.opacity = 0; alertaTimeoutId = null; }, 2200);
+}
+function iniciarLoop() { if (loopId) cancelAnimationFrame(loopId); ultimoFrame = performance.now(); loopId = requestAnimationFrame(loop); }
+
+function ativarDash() {
+    if (!jogador || jogador.dashRecarga > 0) return;
+    let dx = (teclas['d']||teclas['arrowright']?1:0) - (teclas['a']||teclas['arrowleft']?1:0);
+    let dy = (teclas['s']||teclas['arrowdown']?1:0) - (teclas['w']||teclas['arrowup']?1:0);
+    if (!dx && !dy) dx = 1;
+    const mag = Math.hypot(dx, dy);
+    jogador.dashVx = (dx / mag) * 780; jogador.dashVy = (dy / mag) * 780;
+    jogador.dashTempo = 0.16; jogador.dashRecarga = 1.6;
+    som('dash'); boom(jogador.x, jogador.y, '#b388ff', 10);
+}
+
+function iniciarFase(num) {
+    fase = num; totalNaFase = Math.round(10 + (fase - 1) * 4 + (fase > 2 ? (fase - 2) * 2 : 0));
+    geradosNaFase = 0; eliminadosNaFase = 0; projeteis = []; tirosInimigos = []; cristais = []; ultimoSpawn = 0; estadoTela = 'jogando';
+    if (fase % 3 === 0) { som('alerta'); mostrarAlerta(`⚠️ NÍVEL DIFÍCIL! ⚠️<br><span style="font-size:1.4rem;">FASE ${fase} - CHEFÃO NA ARENA!</span>`, '#ff1744'); spawnInimigo(true); }
+    else { mostrarAlerta(`FASE ${fase}`, '#ffab00'); }
+    salvarRecorde(); atualizarHUD();
+}
+function reiniciarJogo() {
+    jogador = { x: MUNDO.w/2, y: MUNDO.h/2, r: 16, vel: 250, hp: 100, hpMax: 100, xp: 0, xpProx: 50, nivel: 1, dano: 20, cadencia: 520, ultimoTiro: 0, tiros: 1, ima: 90, escudos: 0, anguloEscudo: 0, dashTempo: 0, dashRecarga: 0, dashVx: 0, dashVy: 0 };
+    inimigos = []; cristais = []; particulas = []; abates = 0;
+    document.getElementById('tela-gameover').style.display = 'none'; document.getElementById('tela-levelup').style.display = 'none'; document.getElementById('tela-fase').style.display = 'none';
+    iniciarFase(1); iniciarLoop();
+}
+function irProximaFase() {
+    document.getElementById('tela-fase').style.display = 'none';
+    jogador.hp = Math.min(jogador.hpMax, jogador.hp + 25);
+    iniciarFase(fase + 1); iniciarLoop();
+}
+function boom(x, y, cor, qtd) { for (let i = 0; i < qtd; i++) { const a = Math.random()*Math.PI*2, v = 40+Math.random()*130; particulas.push({ x, y, vx: Math.cos(a)*v, vy: Math.sin(a)*v, vida: 0.35, cor }); } }
+
+function spawnInimigo(isBoss = false) {
+    if (geradosNaFase >= totalNaFase) return;
+    geradosNaFase++;
+    const ang = Math.random() * Math.PI * 2, dist = 480 + Math.random() * 220;
+    const x = Math.max(40, Math.min(MUNDO.w - 40, jogador.x + Math.cos(ang) * dist));
+    const y = Math.max(40, Math.min(MUNDO.h - 40, jogador.y + Math.sin(ang) * dist));
+    const escala = 1 + (fase - 1) * 0.22;
+    if (isBoss) { const hpBoss = 380 * escala; inimigos.push({ x, y, r: 38, vel: 62 + fase*2, hp: hpBoss, hpMax: hpBoss, cor: '#ff1744', xp: 100, tipo: 'boss', ultimoTiro: performance.now() }); return; }
+    const rSort = Math.random();
+    let tipo = 'comum';
+    if (fase >= 3 && rSort < 0.18) tipo = 'tanque';
+    else if (fase >= 2 && rSort < 0.42) tipo = 'atirador';
+    else if (fase >= 2 && rSort < 0.62) tipo = 'veloz';
+    const cfg = {
+        comum: { r: 13, vel: 105 + fase*3, hp: 30 * escala, cor: '#ff3b5c', xp: 10 },
+        veloz: { r: 10, vel: 165 + fase*4, hp: 20 * escala, cor: '#d500f9', xp: 15 },
+        atirador: { r: 14, vel: 85 + fase*2, hp: 28 * escala, cor: '#00e5ff', xp: 18 },
+        tanque: { r: 22, vel: 70 + fase*2, hp: 85 * escala, cor: '#ff9100', xp: 25 }
+    }[tipo];
+    inimigos.push({ x, y, ...cfg, hpMax: cfg.hp, tipo, ultimoTiro: performance.now() + Math.random() * 1000 });
+}
+
+function atirar(agora) {
+    if (!inimigos.length || agora - jogador.ultimoTiro < jogador.cadencia) return;
+    let alvo = inimigos.reduce((a, b) => Math.hypot(b.x-jogador.x, b.y-jogador.y) < Math.hypot(a.x-jogador.x, a.y-jogador.y) ? b : a);
+    if (Math.hypot(alvo.x - jogador.x, alvo.y - jogador.y) > 750) return;
+    jogador.ultimoTiro = agora; som('tiro');
+    const qtd = Math.min(7, jogador.tiros), base = Math.atan2(alvo.y - jogador.y, alvo.x - jogador.x);
+    for (let i = 0; i < qtd; i++) { const ang = base + (i - (qtd - 1) / 2) * 0.15; projeteis.push({ x: jogador.x, y: jogador.y, vx: Math.cos(ang)*560, vy: Math.sin(ang)*560, r: 5, dano: jogador.dano }); }
+}
+
+function atualizarHUD() {
+    const restam = Math.max(0, totalNaFase - eliminadosNaFase);
+    document.getElementById('barra-vida').style.width = `${Math.max(0, (jogador.hp/jogador.hpMax)*100)}%`;
+    document.getElementById('txt-vida').textContent = `HP: ${Math.ceil(jogador.hp)} / ${jogador.hpMax}`;
+    document.getElementById('barra-xp').style.width = `${(jogador.xp/jogador.xpProx)*100}%`;
+    document.getElementById('txt-xp').textContent = `Nível ${jogador.nivel} (${jogador.xp} / ${jogador.xpProx} XP)`;
+    document.getElementById('barra-fase').style.width = `${(eliminadosNaFase/totalNaFase)*100}%`;
+    document.getElementById('txt-fase').textContent = `Fase ${fase} - Restam: ${restam}`;
+    const dashPct = Math.max(0, Math.min(100, (1 - jogador.dashRecarga / 1.6) * 100));
+    document.getElementById('barra-dash').style.width = `${dashPct}%`;
+    document.getElementById('txt-dash').textContent = jogador.dashRecarga <= 0 ? 'Dash [Espaço]: Pronto' : `Dash: ${jogador.dashRecarga.toFixed(1)}s`;
+    document.getElementById('placar').innerHTML = `Fase: ${fase} | Abates: ${abates}<br><span style="color:#ffd740;">Recorde: Fase ${recorde.fase} (${recorde.abates} abates)</span>`;
+}
+function levelUp() {
+    estadoTela = 'levelup'; som('vitoria');
+    const lista = document.getElementById('lista-cards'); lista.innerHTML = '';
+    const opcoes = upgrades.filter(u => !(u.nome === "Tiro Múltiplo" && jogador.tiros >= 7) && !(u.nome === "Escudo Orbital" && jogador.escudos >= 4));
+    [...opcoes].sort(() => Math.random() - 0.5).slice(0, 3).forEach(u => {
+        const div = document.createElement('div'); div.className = 'card'; div.innerHTML = `<h3>${u.nome}</h3><p>${u.desc}</p>`;
+        div.onclick = () => { u.fn(); document.getElementById('tela-levelup').style.display = 'none'; estadoTela = 'jogando'; atualizarHUD(); iniciarLoop(); };
+        lista.appendChild(div);
+    });
+    document.getElementById('tela-levelup').style.display = 'flex';
+}
+
+function abrirTelaFaseConcluida() {
+    estadoTela = 'fase'; som('vitoria'); salvarRecorde();
+    document.getElementById('titulo-fase').textContent = `FASE ${fase} CONCLUÍDA!`;
+    const avisoProx = (fase + 1) % 3 === 0 ? '<br><strong style="color:#ff5252;">⚠️ Atenção: A próxima fase terá um Chefão!</strong>' : '';
+    document.getElementById('desc-fase').innerHTML = `Você eliminou todos os ${totalNaFase} inimigos e recuperou +25 HP!${avisoProx}`;
+    document.getElementById('tela-fase').style.display = 'flex';
+}
+
+function matarInimigo(idx) {
+    const ini = inimigos[idx];
+    som('boom'); boom(ini.x, ini.y, ini.cor, ini.tipo === 'boss' ? 30 : 12);
+    cristais.push({ x: ini.x, y: ini.y, val: ini.xp });
+    inimigos.splice(idx, 1); abates++; eliminadosNaFase++;
+    salvarRecorde();
+}
+
+function verificarGameOver() {
+    if (estadoTela === 'jogando' && jogador.hp <= 0) {
+        jogador.hp = 0; estadoTela = 'gameover'; som('gameover'); salvarRecorde(); atualizarHUD();
+        document.getElementById('resumo-final').textContent = `Você chegou à Fase ${fase} (Nível ${jogador.nivel}) com ${abates} abates!`;
+        document.getElementById('tela-gameover').style.display = 'flex';
+    }
+}
+
+function atualizar(dt, agora) {
+    if (jogador.dashRecarga > 0) jogador.dashRecarga = Math.max(0, jogador.dashRecarga - dt);
+    if (jogador.dashTempo > 0) {
+        jogador.dashTempo -= dt;
+        jogador.x += jogador.dashVx * dt; jogador.y += jogador.dashVy * dt;
+    } else {
+        let dx = (teclas['d']||teclas['arrowright']?1:0) - (teclas['a']||teclas['arrowleft']?1:0);
+        let dy = (teclas['s']||teclas['arrowdown']?1:0) - (teclas['w']||teclas['arrowup']?1:0);
+        if (dx || dy) { const mag = Math.hypot(dx, dy); jogador.x += (dx/mag)*jogador.vel*dt; jogador.y += (dy/mag)*jogador.vel*dt; }
+    }
+    limitarJogador();
+    jogador.anguloEscudo += 3.5 * dt;
+
+    if (geradosNaFase < totalNaFase && agora - ultimoSpawn > Math.max(280, 1100 - fase * 75)) { spawnInimigo(false); ultimoSpawn = agora; }
+    atirar(agora);
+
+    for (let i = projeteis.length - 1; i >= 0; i--) {
+        const p = projeteis[i]; p.x += p.vx * dt; p.y += p.vy * dt;
+        if (p.x < 0 || p.x > MUNDO.w || p.y < 0 || p.y > MUNDO.h) { projeteis.splice(i, 1); continue; }
+        for (let j = inimigos.length - 1; j >= 0; j--) {
+            const ini = inimigos[j];
+            if (Math.hypot(p.x - ini.x, p.y - ini.y) < p.r + ini.r) {
+                ini.hp -= p.dano; boom(p.x, p.y, '#ffea00', 4); projeteis.splice(i, 1);
+                if (ini.hp <= 0) matarInimigo(j);
+                break;
+            }
+        }
+    }
+    for (let j = inimigos.length - 1; j >= 0; j--) {
+        const ini = inimigos[j];
+        const dist = Math.hypot(jogador.x - ini.x, jogador.y - ini.y);
+        const ang = Math.atan2(jogador.y - ini.y, jogador.x - ini.x);
+
+        if (ini.tipo === 'atirador') {
+            if (dist > 290) { ini.x += Math.cos(ang)*ini.vel*dt; ini.y += Math.sin(ang)*ini.vel*dt; }
+            else if (dist < 210) { ini.x -= Math.cos(ang)*ini.vel*0.7*dt; ini.y -= Math.sin(ang)*ini.vel*0.7*dt; }
+            if (dist < 550 && agora - ini.ultimoTiro > 2200) {
+                ini.ultimoTiro = agora; som('tiroInimigo');
+                tirosInimigos.push({ x: ini.x, y: ini.y, vx: Math.cos(ang)*270, vy: Math.sin(ang)*270, r: 6, dano: 12 + fase });
+            }
+        } else {
+            ini.x += Math.cos(ang)*ini.vel*dt; ini.y += Math.sin(ang)*ini.vel*dt;
+            if (ini.tipo === 'boss' && agora - ini.ultimoTiro > 2800) {
+                ini.ultimoTiro = agora; som('tiroInimigo');
+                for (let k = 0; k < 8; k++) {
+                    const aBoss = (Math.PI * 2 / 8) * k + agora * 0.001;
+                    tirosInimigos.push({ x: ini.x, y: ini.y, vx: Math.cos(aBoss)*240, vy: Math.sin(aBoss)*240, r: 7, dano: 16 + fase });
+                }
+            }
+        }
+
+        for (let e = 0; e < jogador.escudos; e++) {
+            const aEsc = jogador.anguloEscudo + (Math.PI * 2 / jogador.escudos) * e;
+            const ex = jogador.x + Math.cos(aEsc) * 46, ey = jogador.y + Math.sin(aEsc) * 46;
+            if (Math.hypot(ex - ini.x, ey - ini.y) < 9 + ini.r) {
+                ini.hp -= (jogador.dano * 1.8) * dt;
+                if (ini.hp <= 0) { matarInimigo(j); break; }
+            }
+        }
+        if (!inimigos[j]) continue;
+
+        if (jogador.dashTempo <= 0 && dist < jogador.r + ini.r) {
+            jogador.hp -= (ini.tipo === 'boss' ? 40 : 22 + fase * 2) * dt;
+            verificarGameOver();
+            if (estadoTela !== 'jogando') break;
+        }
+    }
+    if (estadoTela !== 'jogando') return;
+
+    for (let i = tirosInimigos.length - 1; i >= 0; i--) {
+        const t = tirosInimigos[i]; t.x += t.vx * dt; t.y += t.vy * dt;
+        if (t.x < 0 || t.x > MUNDO.w || t.y < 0 || t.y > MUNDO.h) { tirosInimigos.splice(i, 1); continue; }
+        let bloqueado = false;
+        for (let e = 0; e < jogador.escudos; e++) {
+            const aEsc = jogador.anguloEscudo + (Math.PI * 2 / jogador.escudos) * e;
+            const ex = jogador.x + Math.cos(aEsc) * 46, ey = jogador.y + Math.sin(aEsc) * 46;
+            if (Math.hypot(ex - t.x, ey - t.y) < 9 + t.r) { bloqueado = true; break; }
+        }
+        if (bloqueado) { boom(t.x, t.y, '#00e5ff', 5); tirosInimigos.splice(i, 1); continue; }
+        if (jogador.dashTempo <= 0 && Math.hypot(t.x - jogador.x, t.y - jogador.y) < t.r + jogador.r) {
+            jogador.hp -= t.dano; boom(t.x, t.y, '#ff5252', 6); tirosInimigos.splice(i, 1);
+            verificarGameOver();
+            if (estadoTela !== 'jogando') return;
+        }
+    }
+
+    for (let i = cristais.length - 1; i >= 0; i--) {
+        const c = cristais[i], dist = Math.hypot(jogador.x - c.x, jogador.y - c.y);
+        if (dist < jogador.ima) { const a = Math.atan2(jogador.y - c.y, jogador.x - c.x); c.x += Math.cos(a)*440*dt; c.y += Math.sin(a)*440*dt; }
+        if (dist < jogador.r + 8) {
+            som('xp'); jogador.xp += c.val; cristais.splice(i, 1);
+            if (jogador.xp >= jogador.xpProx) { jogador.xp -= jogador.xpProx; jogador.nivel++; jogador.xpProx = Math.floor(jogador.xpProx * 1.35); atualizarHUD(); levelUp(); return; }
+        }
+    }
+
+    for (let i = particulas.length - 1; i >= 0; i--) { particulas[i].x += particulas[i].vx*dt; particulas[i].y += particulas[i].vy*dt; particulas[i].vida -= dt; if (particulas[i].vida <= 0) particulas.splice(i, 1); }
+
+    camera.x = Math.max(0, Math.min(MUNDO.w - canvas.width, jogador.x - canvas.width / 2));
+    camera.y = Math.max(0, Math.min(MUNDO.h - canvas.height, jogador.y - canvas.height / 2));
+    atualizarHUD();
+    if (eliminadosNaFase >= totalNaFase && inimigos.length === 0 && estadoTela === 'jogando') abrirTelaFaseConcluida();
+}
+
+function desenhar() {
+    ctx.fillStyle = '#090b10'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.save(); ctx.translate(-camera.x, -camera.y);
+    ctx.fillStyle = '#0d1017'; ctx.fillRect(0, 0, MUNDO.w, MUNDO.h);
+    ctx.strokeStyle = temasFase[(fase - 1) % temasFase.length]; ctx.lineWidth = 1;
+    const iniX = Math.floor(camera.x / 60) * 60, fimX = camera.x + canvas.width + 60;
+    const iniY = Math.floor(camera.y / 60) * 60, fimY = camera.y + canvas.height + 60;
+    for (let x = iniX; x <= fimX; x += 60) { ctx.beginPath(); ctx.moveTo(x, iniY); ctx.lineTo(x, fimY); ctx.stroke(); }
+    for (let y = iniY; y <= fimY; y += 60) { ctx.beginPath(); ctx.moveTo(iniX, y); ctx.lineTo(fimX, y); ctx.stroke(); }
+    ctx.strokeStyle = '#ff3b5c'; ctx.lineWidth = 4; ctx.strokeRect(0, 0, MUNDO.w, MUNDO.h); ctx.lineWidth = 1;
+    ctx.fillStyle = '#00d4ff'; cristais.forEach(c => { ctx.beginPath(); ctx.arc(c.x, c.y, 5, 0, Math.PI*2); ctx.fill(); });
+    ctx.strokeStyle = 'rgba(0,212,255,0.15)'; ctx.beginPath(); ctx.arc(jogador.x, jogador.y, jogador.ima, 0, Math.PI*2); ctx.stroke();
+    ctx.fillStyle = jogador.dashTempo > 0 ? '#b388ff' : '#00e676';
+    ctx.beginPath(); ctx.arc(jogador.x, jogador.y, jogador.r, 0, Math.PI*2); ctx.fill();
+    for (let e = 0; e < jogador.escudos; e++) {
+        const aEsc = jogador.anguloEscudo + (Math.PI * 2 / jogador.escudos) * e;
+        ctx.fillStyle = '#00e5ff'; ctx.beginPath(); ctx.arc(jogador.x + Math.cos(aEsc)*46, jogador.y + Math.sin(aEsc)*46, 8, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.fillStyle = '#ffea00'; projeteis.forEach(p => { ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI*2); ctx.fill(); });
+    tirosInimigos.forEach(t => { ctx.fillStyle = '#ff1744'; ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, Math.PI*2); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke(); });
+    inimigos.forEach(ini => {
+        ctx.fillStyle = ini.cor; ctx.beginPath(); ctx.arc(ini.x, ini.y, ini.r, 0, Math.PI*2); ctx.fill();
+        if (ini.tipo === 'atirador') { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineWidth = 1; }
+        if (ini.tipo === 'boss') { ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.stroke(); ctx.lineWidth = 1; ctx.fillStyle = '#222'; ctx.fillRect(ini.x - 35, ini.y - ini.r - 14, 70, 7); ctx.fillStyle = '#ff1744'; ctx.fillRect(ini.x - 35, ini.y - ini.r - 14, 70 * (ini.hp / ini.hpMax), 7); }
+    });
+    particulas.forEach(pt => { ctx.fillStyle = pt.cor; ctx.fillRect(pt.x, pt.y, 4, 4); });
+    ctx.restore();
+
+    const mm = 130, mx = canvas.width - mm - 15, my = canvas.height - mm - 15;
+    ctx.fillStyle = 'rgba(13, 16, 23, 0.82)'; ctx.fillRect(mx, my, mm, mm);
+    ctx.strokeStyle = '#444'; ctx.strokeRect(mx, my, mm, mm);
+    ctx.fillStyle = '#00e676'; ctx.fillRect(mx + (jogador.x / MUNDO.w) * mm - 2, my + (jogador.y / MUNDO.h) * mm - 2, 4, 4);
+    inimigos.forEach(ini => {
+        ctx.fillStyle = ini.tipo === 'boss' ? '#ffea00' : ini.cor;
+        const sz = ini.tipo === 'boss' ? 5 : 2.5;
+        ctx.fillRect(mx + (ini.x / MUNDO.w) * mm - sz/2, my + (ini.y / MUNDO.h) * mm - sz/2, sz, sz);
+    });
+}
+
+function loop(agora) {
+    if (estadoTela !== 'jogando') return;
+    const dt = Math.min(0.05, (agora - ultimoFrame) / 1000); ultimoFrame = agora;
+    atualizar(dt, agora); desenhar();
+    if (estadoTela === 'jogando') loopId = requestAnimationFrame(loop);
+}
+reiniciarJogo();
+</script>
+</body>
+</html>
+
