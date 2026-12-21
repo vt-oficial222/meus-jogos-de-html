@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090d1a">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22><rect width=%2264%22 height=%2264%22 rx=%2214%22 fill=%22%23090d1a%22/><path d=%22M32 10l16 28H16z%22 fill=%22%2366e3ff%22/></svg>">
+  <title>Guia dos Jogos</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090d1a;
+      --panel: rgba(18, 26, 48, 0.88);
+      --panel-hover: rgba(25, 38, 68, 0.96);
+      --text: #f7f8ff;
+      --muted: #aeb6cf;
+      --cyan: #66e3ff;
+      --border: rgba(160, 184, 255, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% 15%, rgba(92, 117, 255, 0.18), transparent 28rem),
+        radial-gradient(circle at 85% 75%, rgba(166, 91, 255, 0.14), transparent 30rem),
+        var(--bg);
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.22;
+      background-image:
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 32px 32px;
+      mask-image: linear-gradient(to bottom, black, transparent 85%);
+    }
+
+    .container {
+      width: min(1120px, calc(100% - 40px));
+      margin: 0 auto;
+      padding: 48px 0;
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 34px;
+      color: var(--cyan);
+      font-weight: 750;
+      text-decoration: none;
+    }
+
+    .back-link:hover { text-decoration: underline; }
+
+    header {
+      max-width: 760px;
+      margin-bottom: 36px;
+    }
+
+    .eyebrow {
+      margin: 0 0 10px;
+      color: var(--cyan);
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(2.5rem, 8vw, 5.25rem);
+      line-height: 0.95;
+      letter-spacing: -0.055em;
+    }
+
+    .subtitle {
+      max-width: 650px;
+      margin: 20px 0 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.12rem);
+      line-height: 1.65;
+    }
+
+    .guide-list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .game-guide {
+      position: relative;
+      overflow: hidden;
+      padding: 26px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--panel);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+    }
+
+    .game-guide::after {
+      content: "";
+      position: absolute;
+      right: -80px;
+      bottom: -110px;
+      width: 220px;
+      height: 220px;
+      border-radius: 50%;
+      background: var(--accent, var(--cyan));
+      opacity: 0.07;
+      pointer-events: none;
+    }
+
+    .arena-basic { --accent: #72ef9a; }
+    .arena-pc { --accent: #ffb86b; }
+    .arena-mobile { --accent: #66e3ff; }
+    .void-original { --accent: #a98cff; }
+    .void-plus { --accent: #f38cff; }
+
+    .card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .game-guide h2 {
+      margin: 0;
+      font-size: clamp(1.25rem, 3vw, 1.65rem);
+      letter-spacing: -0.02em;
+    }
+
+    .tag {
+      flex: 0 0 auto;
+      padding: 7px 9px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 999px;
+      color: var(--accent, var(--cyan));
+      background: rgba(255, 255, 255, 0.035);
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .game-guide h3 {
+      margin: 20px 0 8px;
+      color: var(--accent, var(--cyan));
+      font-size: 0.78rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .game-guide p {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.6;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .controls li {
+      padding: 8px 10px;
+      border: 1px solid rgba(160, 184, 255, 0.13);
+      border-radius: 10px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.035);
+      font-size: 0.9rem;
+      line-height: 1.45;
+    }
+
+    kbd {
+      color: var(--text);
+      font-family: inherit;
+      font-weight: 800;
+    }
+
+    .play {
+      position: relative;
+      z-index: 1;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 22px;
+      color: var(--text);
+      font-weight: 800;
+      text-decoration: none;
+    }
+
+    .play span {
+      color: var(--accent, var(--cyan));
+      transition: transform 180ms ease;
+    }
+
+    .play:hover { text-decoration: underline; }
+    .play:hover span { transform: translateX(5px); }
+
+    .note {
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 760px) {
+      .container {
+        width: min(100% - 28px, 1120px);
+        padding-top: 32px;
+      }
+
+      .guide-list { grid-template-columns: 1fr; }
+      .game-guide { padding: 22px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .play span { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <a class="back-link" href="index.html"><span aria-hidden="true">←</span> Voltar para os jogos</a>
+    <header>
+      <p class="eyebrow">Guia de jogo</p>
+      <h1>Entre sabendo como jogar.</h1>
+      <p class="subtitle">Veja o objetivo, os controles e uma dica rápida de cada aventura. Escolha um jogo para abrir e começar a partida.</p>
+    </header>
+
+    <section class="guide-list" aria-label="Guias dos jogos">
+      <article class="game-guide arena-basic">
+        <div class="card-top">
+          <h2>Arena Survivor</h2>
+          <span class="tag">Básico</span>
+        </div>
+        <h3>Objetivo</h3>
+        <p>Sobreviva às ondas, derrote inimigos e chefões que aparecem a cada três fases. Ganhe experiência e escolha melhorias ao subir de nível.</p>
+        <h3>Controles</h3>
+        <ul class="controls">
+          <li><kbd>WASD</kbd> ou setas: mover</li>
+          <li><kbd>Espaço</kbd> ou <kbd>Shift</kbd>: dash</li>
+          <li>Disparos automáticos</li>
+          <li><kbd>Enter</kbd>: próxima fase ou recomeçar</li>
+        </ul>
+        <h3>Dica</h3>
+        <p>Mantenha distância dos inimigos atiradores e use o dash para escapar quando estiver cercado.</p>
+        <a class="play" href="joguin%20de%20tiro.html">Jogar versão básica <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="game-guide arena-pc">
+        <div class="card-top">
+          <h2>Arena Survivor</h2>
+          <span class="tag">PC melhorado</span>
+        </div>
+        <h3>Objetivo</h3>
+        <p>Avance pelas fases, aumente seu combo e prepare-se para chefões e para o Super Chefão que aparece a cada dez fases.</p>
+        <h3>Controles</h3>
+        <ul class="controls">
+          <li><kbd>WASD</kbd> ou setas: mover</li>
+          <li>Mouse: mirar</li>
+          <li>Segurar clique: atirar</li>
+          <li><kbd>Espaço</kbd> ou <kbd>Shift</kbd>: dash</li>
+          <li><kbd>F</kbd>: mira automática</li>
+          <li><kbd>P</kbd> ou <kbd>Esc</kbd>: pausar</li>
+          <li><kbd>1</kbd>, <kbd>2</kbd>, <kbd>3</kbd>: escolher melhoria</li>
+        </ul>
+        <h3>Dica</h3>
+        <p>Não deixe o combo cair: continue eliminando inimigos. Use a mira automática se precisar se concentrar na movimentação.</p>
+        <a class="play" href="joguin-de-tiro-melhorado.html">Jogar versão PC <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="game-guide arena-mobile">
+        <div class="card-top">
+          <h2>Arena Survivor</h2>
+          <span class="tag">Mobile</span>
+        </div>
+        <h3>Objetivo</h3>
+        <p>Enfrente a mesma progressão da versão melhorada, com comandos adaptados para telas sensíveis ao toque.</p>
+        <h3>Controles</h3>
+        <ul class="controls">
+          <li>Analógico esquerdo: mover</li>
+          <li>Analógico direito: mirar e atirar</li>
+          <li><kbd>MIRA AUTO</kbd>: alternar mira automática</li>
+          <li><kbd>DASH</kbd>: esquiva invulnerável</li>
+          <li><kbd>❚❚</kbd>: pausar</li>
+        </ul>
+        <h3>Dica</h3>
+        <p>Ative a mira automática quando estiver difícil mirar e guarde o dash para sair de uma área perigosa.</p>
+        <a class="play" href="joguin%20de%20tiro%20com%20suporte%20pra%20celular.html">Jogar versão mobile <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="game-guide void-original">
+        <div class="card-top">
+          <h2>Void Vanguard</h2>
+          <span class="tag">Original</span>
+        </div>
+        <h3>Objetivo</h3>
+        <p>Pilote pela campanha espacial, derrote chefes para liberar fases e use os créditos para fortalecer sua nave no hangar.</p>
+        <h3>Controles</h3>
+        <ul class="controls">
+          <li><kbd>WASD</kbd> ou setas: mover</li>
+          <li><kbd>Shift</kbd>: movimento preciso</li>
+          <li>Tiro automático; <kbd>Espaço</kbd> se automático estiver desligado</li>
+          <li><kbd>B</kbd> ou <kbd>X</kbd>: bomba</li>
+          <li><kbd>P</kbd> ou <kbd>Esc</kbd>: pausar</li>
+          <li>Toque: arrastar para mover</li>
+        </ul>
+        <h3>Dica</h3>
+        <p>Evite ser atingido para preservar seu multiplicador de pontos. O ponto rosa no centro da nave indica a área de colisão.</p>
+        <a class="play" href="void%20vanguard.html">Jogar versão original <span aria-hidden="true">→</span></a>
+      </article>
+
+      <article class="game-guide void-plus">
+        <div class="card-top">
+          <h2>Void Vanguard 2</h2>
+          <span class="tag">Completo</span>
+        </div>
+        <h3>Objetivo</h3>
+        <p>Complete a campanha de 20 fases e enfrente 13 chefes. Também há Sobrevivência, Infinito, Diário e Arena.</p>
+        <h3>Controles</h3>
+        <ul class="controls">
+          <li><kbd>WASD</kbd> ou setas: mover</li>
+          <li><kbd>Shift</kbd>: movimento preciso</li>
+          <li>Tiro automático; <kbd>Espaço</kbd> se automático estiver desligado</li>
+          <li><kbd>B</kbd> ou <kbd>X</kbd>: bomba</li>
+          <li><kbd>V</kbd> ou <kbd>C</kbd>: habilidade da nave</li>
+          <li><kbd>P</kbd> ou <kbd>Esc</kbd>: pausar</li>
+          <li>Toque: arrastar; use os botões de bomba e habilidade</li>
+        </ul>
+        <h3>Dica</h3>
+        <p>Comece pela campanha para aprender os chefes. Use os créditos no hangar para melhorar equipamentos e experimente outras naves.</p>
+        <a class="play" href="void%20vanguard%202.html">Jogar Void Vanguard 2 <span aria-hidden="true">→</span></a>
+      </article>
+    </section>
+
+    <p class="note">Os controles exibidos dentro de cada jogo também podem ajudar caso queira conferir os comandos durante a partida.</p>
+  </main>
+</body>
+</html>
